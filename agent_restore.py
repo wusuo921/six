@@ -130,6 +130,9 @@ def evaluate_admission(checkpoint: dict[str, Any], contract: dict[str, Any], thr
     restored: list[str] = []
     quarantined: list[str] = []
     blocked: list[str] = []
+    recheck_results = contract.get("recheck_results", {})
+    if not isinstance(recheck_results, dict):
+        recheck_results = {}
     for comp in checkpoint["components"]:
         cid = comp["comp_id"]
         tag = results[cid]["tag"]
@@ -137,7 +140,7 @@ def evaluate_admission(checkpoint: dict[str, Any], contract: dict[str, Any], thr
             restored.append(cid)
         elif tag == "need_recheck":
             # There is no implicit success: a caller must provide explicit positive evidence.
-            passed = contract.get("recheck_results", {}).get(cid) is True
+            passed = recheck_results.get(cid) is True
             if passed:
                 restored.append(cid)
             else:
@@ -207,7 +210,8 @@ def demo(case_id: str) -> dict[str, Any]:
     elif case_id == "C02":
         contract = {"change_type": "tool_sem_change", "target_tool": "search",
                     "old_sem": {"query:keyword", "result:list"}, "new_sem": {"query:keyword", "result:list"},
-                    "old_idmap": {}, "new_idmap": {}, "recheck_results": {"planner": True, "summarizer": True}}
+                    "old_idmap": {}, "new_idmap": {},
+                    "recheck_results": {"planner": True, "summarizer": True, "notifier": True}}
     else:
         contract = {"change_type": "tool_sem_change", "target_tool": "search",
                     "old_sem": {"query:keyword", "result:list"}, "new_sem": {"query:keyword"},
