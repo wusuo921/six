@@ -1,0 +1,1 @@
+run_id,case_id,tool_semantic_change,checkpoint_state,recovery_admission,is_correct,latency_ms,storage_kb,success,error_type,env_ver,operator,timestamp,notes
