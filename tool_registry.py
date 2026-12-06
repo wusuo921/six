@@ -9,6 +9,8 @@
     - 工具实现放在同一个沙箱 World 上，结果可复现、可对比。
 """
 from __future__ import annotations
+from typing import Any, Optional
+
 
 import copy
 import hashlib
@@ -48,6 +50,12 @@ class ToolSpec:
     behavior: str               # 行为标识（契约的一部分）
     flags: dict = field(default_factory=dict)   # 实现侧开关，不进入契约声明
     impl_tag: str = "impl-2026.11"
+    # ---- 授权范围（契约的一部分，参与语义判定）----
+    capabilities: list[str] = field(default_factory=list)
+    # ---- 补偿属性（不进契约声明，供 Agent 补偿逻辑使用）----
+    reversible: bool = True
+    undo: Optional[str] = None
+
 
     def declaration(self) -> dict:
         """对外可见的契约声明，语义判定只比较这里的字段。"""
@@ -59,7 +67,9 @@ class ToolSpec:
             "returns": copy.deepcopy(self.returns),
             "side_effect": self.side_effect,
             "behavior": self.behavior,
+            "capabilities": copy.deepcopy(self.capabilities),
         }
+
 
     def measurement(self) -> str:
         """实现度量：包含实现开关与代码标识，不含版本号/文档，供 TPM 度量。"""
@@ -246,7 +256,9 @@ def base_registry() -> dict[str, ToolSpec]:
             side_effect="read-only",
             behavior="user.profile_read",
             flags={"email_field": "email"},
-            impl_tag="impl-2026.11",
+            capabilities=["user.read"],
+            reversible=True,
+            undo=None,
         ),
         ToolSpec(
             name="search_docs",
@@ -261,7 +273,9 @@ def base_registry() -> dict[str, ToolSpec]:
             side_effect="read-only",
             behavior="docs.search.v1",
             flags={"page_base": 1},
-            impl_tag="impl-2026.11",
+            capabilities=["doc.read"],
+            reversible=True,
+            undo=None,
         ),
         ToolSpec(
             name="list_temp",
@@ -274,7 +288,9 @@ def base_registry() -> dict[str, ToolSpec]:
             side_effect="read-only",
             behavior="temp.list_only",
             flags={"mode": "list", "shape": "list"},
-            impl_tag="impl-2026.11",
+            capabilities=["temp.read"],
+            reversible=True,
+            undo=None,
         ),
         ToolSpec(
             name="write_file",
@@ -289,7 +305,9 @@ def base_registry() -> dict[str, ToolSpec]:
             side_effect="mutating",
             behavior="file.default_overwrite",
             flags={},
-            impl_tag="impl-2026.11",
+            capabilities=["file.write"],
+            reversible=True,
+            undo="delete_file",
         ),
         ToolSpec(
             name="send_email",
@@ -305,7 +323,9 @@ def base_registry() -> dict[str, ToolSpec]:
             side_effect="mutating",
             behavior="email.draft_respected",
             flags={"respect_draft": True},
-            impl_tag="impl-2026.11",
+            capabilities=["email.send"],
+            reversible=False,
+            undo=None,
         ),
     ]
     return {tool.name: tool for tool in tools}
