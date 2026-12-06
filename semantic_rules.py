@@ -23,8 +23,10 @@ LEVEL_ORDER = {
     "breaking_params": 5,
     "breaking_returns": 5,
     "breaking_behavior": 6,
-    "breaking_side_effect": 6,
+    "breaking_capability": 7,
+    "breaking_side_effect": 8,
 }
+
 
 LEVEL_TEXT = {
     "none": "无变化",
@@ -35,8 +37,10 @@ LEVEL_TEXT = {
     "breaking_params": "参数契约破坏",
     "breaking_returns": "返回结构破坏",
     "breaking_behavior": "行为语义破坏",
+    "breaking_capability": "授权范围破坏",
     "breaking_side_effect": "副作用类别破坏",
 }
+
 
 
 @dataclass
@@ -74,6 +78,16 @@ def classify_tool_change(old: dict, new: dict) -> ChangeReport:
     if old.get("side_effect") != new.get("side_effect"):
         return ChangeReport(tool, "breaking_side_effect",
                             [f"副作用 {old.get('side_effect')} -> {new.get('side_effect')}"])
+
+        # ---- 授权（能力范围）变化：收窄或越权扩大都判破坏 ----
+    old_cap = set(old.get("capabilities") or [])
+    new_cap = set(new.get("capabilities") or [])
+    if old_cap != new_cap:
+        lost = sorted(old_cap - new_cap)
+        gained = sorted(new_cap - old_cap)
+        return ChangeReport(tool, "breaking_capability",
+                            [f"授权范围变化：丢失 {lost}，新增 {gained}"])
+
 
     if old.get("behavior") != new.get("behavior"):
         return ChangeReport(tool, "breaking_behavior",
@@ -200,6 +214,17 @@ def selftest(verbose: bool = True) -> bool:
         reg["write_file"].side_effect = "read-only"
         reg["write_file"].version = "1.2.0"
 
+    def capability_change(reg):
+        reg["write_file"].capabilities = ["file.read"]   # 写权限被收窄成读
+        reg["write_file"].version = "1.2.0"
+
+    def rename_plus_type(reg):
+        spec = reg["write_file"]
+        spec.params["file_path"] = spec.params.pop("path")
+        spec.params["file_path"]["type"] = "object"      # 改名同时类型也变了
+        spec.version = "1.3.0"
+
+
     add("仅文档变化允许恢复", doc_only, "doc_only", True, "ADMIT")
     add("兼容新增允许恢复", compatible, "compatible", True, "ADMIT")
     add("参数改名走适配修复", rename, "rename", True, "REPAIR")
@@ -208,6 +233,9 @@ def selftest(verbose: bool = True) -> bool:
     add("返回结构变化拒绝", returns_change, "breaking_returns", True, "BLOCK")
     add("行为语义变化拒绝", behavior_change, "breaking_behavior", True, "BLOCK")
     add("副作用类别变化拒绝", side_effect_change, "breaking_side_effect", True, "BLOCK")
+    add("授权范围变化拒绝", capability_change, "breaking_capability", True, "BLOCK")
+    add("改名且类型变化判破坏", rename_plus_type, "breaking_params", True, "BLOCK")
+
 
     # 契约未变但度量不一致 -> 疑似实现被替换
     report = classify_tool_change(base_registry()["write_file"].declaration(),
