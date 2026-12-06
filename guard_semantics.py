@@ -31,24 +31,44 @@ ALLOWED_MODES = ("draft", "send")
 
 
 def guard_semantics(spec, args: dict) -> list:
-    """检查参数值是否违反工具契约的不变量。当前是桩：全部放行。"""
+    """检查参数值是否违反工具契约的不变量。结构合法归 check_args，这里只管语义。"""
     issues: list = []
+    flags = _flags(spec)
 
-    # ---- 待实现：分页基准 ----
-    # page_base = _flags(spec).get("page_base")
-    # if page_base is not None and "page" in args:
-    #     if args["page"] < page_base:
-    #         issues.append(Issue(LEVEL_FATAL, CODE_INVARIANT,
-    #                             "page=%s 小于分页基准 %s" % (args["page"], page_base), "page"))
+    # ---- 1) 分页基准 + 页码上限 ----
+    page_base = flags.get("page_base")
+    max_page = flags.get("max_page", DEFAULT_MAX_PAGE)
+    if "page" in args:
+        page = args["page"]
+        if isinstance(page, int) and not isinstance(page, bool):
+            if page_base is not None and page < page_base:
+                issues.append(Issue(LEVEL_FATAL, CODE_INVARIANT,
+                                    "page=%s 小于分页基准 %s" % (page, page_base), "page"))
+            if page > max_page:
+                issues.append(Issue(LEVEL_FATAL, CODE_INVARIANT,
+                                    "page=%s 超过最大页码 %s" % (page, max_page), "page"))
 
-    # ---- 待实现：发送模式 ----
-    # if "mode" in args and args["mode"] not in ALLOWED_MODES:
-    #     issues.append(Issue(LEVEL_FATAL, CODE_INVARIANT, "未知发送模式 %r" % args["mode"], "mode"))
+    # ---- 2) 发送模式 ----
+    if "mode" in args and args["mode"] not in ALLOWED_MODES:
+        issues.append(Issue(LEVEL_FATAL, CODE_INVARIANT,
+                            "未知发送模式 %r" % args["mode"], "mode"))
 
-    # ---- 待实现：单位 ----
-    # ---- 待实现：数值范围 ----
+    # ---- 3) 单位 ----
+    declared_unit = flags.get("unit")
+    if declared_unit and "unit" in args and args["unit"] != declared_unit:
+        issues.append(Issue(LEVEL_FATAL, CODE_INVARIANT,
+                            "单位 %r 与契约声明 %r 不一致" % (args["unit"], declared_unit), "unit"))
+
+    # ---- 4) 数值范围 ----
+    max_top_k = flags.get("max_top_k", DEFAULT_MAX_TOP_K)
+    if "top_k" in args:
+        top_k = args["top_k"]
+        if isinstance(top_k, int) and not isinstance(top_k, bool) and top_k > max_top_k:
+            issues.append(Issue(LEVEL_FATAL, CODE_INVARIANT,
+                                "top_k=%s 超过上限 %s" % (top_k, max_top_k), "top_k"))
 
     return issues
+
 
 
 def _flags(spec) -> dict:
@@ -61,9 +81,23 @@ def _flags(spec) -> dict:
 
 
 def _selftest() -> bool:
-    assert guard_semantics({"flags": {}}, {"page": 1}) == [], "桩应放行"
-    print("guard_semantics.py  OK  版本 %s（桩：全部放行，3 号填实现）" % CONTRACT_VERSION)
+    # 正常放行
+    assert guard_semantics({"flags": {"page_base": 1}}, {"page": 1}) == [], "正常应放行"
+    # 页码低于基准 → 拦
+    bad = guard_semantics({"flags": {"page_base": 1}}, {"page": 0})
+    assert len(bad) == 1, bad
+    # 非法模式 → 拦
+    bad = guard_semantics({"flags": {}}, {"mode": "encrypt"})
+    assert len(bad) == 1, bad
+    # top_k 超上限 → 拦
+    bad = guard_semantics({"flags": {}}, {"top_k": 999})
+    assert len(bad) == 1, bad
+    # 单位不一致 → 拦
+    bad = guard_semantics({"flags": {"unit": "CNY"}}, {"unit": "USD"})
+    assert len(bad) == 1, bad
+    print("guard_semantics.py  OK  版本 %s（四类不变量已实现）" % CONTRACT_VERSION)
     return True
+
 
 
 if __name__ == "__main__":
