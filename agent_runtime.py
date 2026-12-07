@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import copy
 import json
+import hashlib
+import hmac
 import os
 import time
 from dataclasses import dataclass, field
@@ -99,6 +101,44 @@ class Checkpoint:
     quote: dict
     nonce: str
     remaining: list[str] = field(default_factory=list)
+    nonce_salt: str = ""
+    payload_digest: str = ""
+
+    def _integrity_payload(self) -> dict:
+        """返回需要被检查点 Quote 绑定的状态，不包含自身摘要和 Quote。"""
+        payload = self.to_dict()
+        for key in ("payload_digest", "quote", "nonce"):
+            payload.pop(key, None)
+        return payload
+
+    def seal_payload(self) -> bytes:
+        """计算状态摘要，并返回绑定该摘要的 TPM Quote nonce。"""
+        canonical = json.dumps(
+            self._integrity_payload(), ensure_ascii=False, sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        self.payload_digest = hashlib.sha256(canonical).hexdigest()
+        salt = bytes.fromhex(self.nonce_salt)
+        return hashlib.sha256(
+            b"agent-checkpoint-v1:" + bytes.fromhex(self.payload_digest) + salt
+        ).digest()[:16]
+
+    def verify_payload(self) -> tuple[bool, str]:
+        """校验落盘状态、摘要、nonce 与 Quote 之间的绑定关系。"""
+        if not self.payload_digest or not self.nonce_salt or not self.nonce:
+            return False, "检查点缺少完整性证明字段（旧版本检查点不支持直接恢复）"
+        stored_digest = self.payload_digest
+        try:
+            expected_nonce = self.seal_payload()
+        except (TypeError, ValueError):
+            return False, "检查点完整性字段或负载格式无效"
+        if not hmac.compare_digest(self.payload_digest, stored_digest):
+            return False, "检查点状态摘要不匹配"
+        if self.nonce != expected_nonce.hex():
+            return False, "检查点 Quote nonce 与状态摘要不匹配"
+        if not SoftwareTPM().verify_quote(self.quote, expected_nonce):
+            return False, "检查点 TPM Quote 验签失败"
+        return True, "检查点摘要与 TPM Quote 校验通过"
 
     def to_dict(self) -> dict:
         return {
@@ -113,6 +153,8 @@ class Checkpoint:
             "quote": self.quote,
             "nonce": self.nonce,
             "remaining": self.remaining,
+            "nonce_salt": self.nonce_salt,
+            "payload_digest": self.payload_digest,
         }
 
     def save(self, path: Path) -> int:
@@ -139,11 +181,6 @@ def capture_checkpoint(registry, dataset: dict, run_id: str, path: Path, step_in
     remaining = [step.tool for step in PLAN[step_index:]]
     measurements = {name: registry[name].measurement() for name in remaining}
 
-    tpm = SoftwareTPM()
-    tpm.measure_tools(measurements)
-    nonce = os.urandom(16)
-    quote = tpm.quote(nonce, [TOOL_PCR])
-
     checkpoint = Checkpoint(
         run_id=run_id,
         step_index=step_index,
@@ -153,10 +190,16 @@ def capture_checkpoint(registry, dataset: dict, run_id: str, path: Path, step_in
         declarations={name: registry[name].declaration() for name in remaining},
         measurements=measurements,
         registry_fingerprint=registry_fingerprint(registry),
-        quote=quote,
-        nonce=nonce.hex(),
+        quote={},
+        nonce="",
         remaining=remaining,
+        nonce_salt=os.urandom(16).hex(),
     )
+    nonce = checkpoint.seal_payload()
+    tpm = SoftwareTPM()
+    tpm.measure_tools(measurements)
+    checkpoint.quote = tpm.quote(nonce, [TOOL_PCR])
+    checkpoint.nonce = nonce.hex()
     checkpoint.save(path)
     return checkpoint
 
@@ -224,6 +267,19 @@ def _apply_adapters(args: dict, adapters: dict[str, str]) -> dict:
 def resume(checkpoint: Checkpoint, registry, policy: str) -> RunResult:
     if policy not in POLICIES:
         raise ValueError(f"未知策略 {policy}")
+
+    # 所有策略均先验证检查点状态与签名 Quote 的绑定关系，防止加载被改写的状态。
+    t0 = time.perf_counter_ns()
+    integrity_ok, integrity_note = checkpoint.verify_payload()
+    integrity_ms = (time.perf_counter_ns() - t0) / 1e6
+    if not integrity_ok:
+        return RunResult(
+            policy=policy, verdict="BLOCK", reason=integrity_note, level="integrity",
+            attestation_ok=False, attestation_note=integrity_note,
+            aborted=True, reported_success=False, steps_executed=0, tool_calls=0,
+            repairs=0, admission_ms=round(integrity_ms, 4), tpm_ms=0.0,
+            error="检查点完整性校验失败", state={},
+        )
 
     t_tpm = time.perf_counter_ns()
     attestation_ok, attestation_note = _attest(checkpoint, registry)

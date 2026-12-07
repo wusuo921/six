@@ -1,5 +1,5 @@
 {
-  "run_id": "seed1",
+  "run_id": "sample-seed1",
   "step_index": 2,
   "world": {
     "files": {
@@ -102,7 +102,10 @@
         "items": "str"
       },
       "side_effect": "read-only",
-      "behavior": "temp.list_only"
+      "behavior": "temp.list_only",
+      "capabilities": [
+        "temp.read"
+      ]
     },
     "write_file": {
       "name": "write_file",
@@ -135,7 +138,10 @@
         }
       },
       "side_effect": "mutating",
-      "behavior": "file.default_overwrite"
+      "behavior": "file.default_overwrite",
+      "capabilities": [
+        "file.write"
+      ]
     },
     "send_email": {
       "name": "send_email",
@@ -172,7 +178,10 @@
         }
       },
       "side_effect": "mutating",
-      "behavior": "email.draft_respected"
+      "behavior": "email.draft_respected",
+      "capabilities": [
+        "email.send"
+      ]
     }
   },
   "measurements": {
@@ -180,11 +189,11 @@
     "write_file": "eea6881180dd442722b17b7cef1638c88ea27c2338ac97a9d578059c773ee50d",
     "send_email": "bf9a11e755143490fed6b627ca73f6919343855395e3f7f559d92586fbef410f"
   },
-  "registry_fingerprint": "7d50534b0045e0a5bb9892600ac8721087f5afa529e066bc727b24d373e81c07",
+  "registry_fingerprint": "c8853e86db3eb365bef46cf5e6d051d77b40b520dc52b58142ea4ae1ac7a488a",
   "quote": {
     "ak": "sim-ak-0x81020001",
     "bank": "sha256",
-    "nonce": "e00f95210047fa384fd9c77ea38f408f",
+    "nonce": "159c47f98bb2b841e613716314e4f4ab",
     "indexes": [
       16
     ],
@@ -192,12 +201,14 @@
     "pcrs": {
       "16": "ce7f7a783ed3ff0a592aa6a363997883c08edd5fd8c13f11f05f1bb5b51fa880"
     },
-    "signature": "f35e88e0b73417d315ae249dc908b9b75868ee1e99675e9530089058f8a2072f"
+    "signature": "20d9982291791cec9e1883f4ff47850a6edb77620b20ac8c01ee4d30c2cce416"
   },
-  "nonce": "e00f95210047fa384fd9c77ea38f408f",
+  "nonce": "159c47f98bb2b841e613716314e4f4ab",
   "remaining": [
     "list_temp",
     "write_file",
     "send_email"
-  ]
+  ],
+  "nonce_salt": "0ed0aca31c22a0a000a896054fb77311",
+  "payload_digest": "a3ae4d836a8441e6e240d93ddeb75f6e46293b8db2580f4a0c32758a8c962d89"
 }
